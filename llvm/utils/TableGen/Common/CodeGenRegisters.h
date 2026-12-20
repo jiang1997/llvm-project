@@ -573,8 +573,9 @@ public:
   // Get a weight of this register class.
   unsigned getWeight(const CodeGenRegBank &) const;
 
-  // Populate a unique sorted list of units from a register set.
-  void buildRegUnitSet(const CodeGenRegBank &RegBank,
+  // Populate a unique sorted list of units from a register set. Return true if
+  // at least two members share a non-artificial register unit.
+  bool buildRegUnitSet(const CodeGenRegBank &RegBank,
                        std::vector<unsigned> &RegUnits) const;
 
   CodeGenRegisterClass(CodeGenRegBank &, const Record *R);

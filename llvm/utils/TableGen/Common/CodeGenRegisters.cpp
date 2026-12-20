@@ -1197,8 +1197,9 @@ void CodeGenRegisterClass::getSuperRegClasses(const CodeGenSubRegIndex *SubIdx,
     Out.set(RegBank.getRegClassByCreationIndex(I)->EnumValue);
 }
 
-// Populate a unique sorted list of units from a register set.
-void CodeGenRegisterClass::buildRegUnitSet(
+// Populate a unique sorted list of units from a register set. Return true if
+// at least two members share a non-artificial register unit.
+bool CodeGenRegisterClass::buildRegUnitSet(
     const CodeGenRegBank &RegBank, std::vector<unsigned> &RegUnits) const {
   std::vector<unsigned> TmpUnits;
   for (const CodeGenRegister *Reg : Members) {
@@ -1209,8 +1210,9 @@ void CodeGenRegisterClass::buildRegUnitSet(
     }
   }
   llvm::sort(TmpUnits);
-  std::unique_copy(TmpUnits.begin(), TmpUnits.end(),
-                   std::back_inserter(RegUnits));
+  auto UniqueEnd = llvm::unique(TmpUnits);
+  RegUnits.insert(RegUnits.end(), TmpUnits.begin(), UniqueEnd);
+  return UniqueEnd != TmpUnits.end();
 }
 
 // Combine our super classes of the given sub-register index with all of their

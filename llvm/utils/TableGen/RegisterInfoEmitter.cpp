@@ -237,8 +237,12 @@ void RegisterInfoEmitter::EmitRegUnitPressure(raw_ostream &OS,
                                               StringRef ClassName) {
   unsigned NumRCs = RegBank.getRegClasses().size();
   unsigned NumSets = RegBank.getNumRegPressureSets();
-  std::vector<std::pair<const CodeGenRegisterClass *, unsigned>> PSetRegClasses(
-      NumSets);
+  struct LargestPSetRC {
+    const CodeGenRegisterClass *RC = nullptr;
+    unsigned WeightLimit = 0;
+    bool HasOverlap = false;
+  };
+  std::vector<LargestPSetRC> PSetRegClasses(NumSets);
 
   OS << "/// Get the weight in units of pressure for this register class.\n"
      << "const RegClassWeight &" << ClassName << "::\n"
@@ -248,21 +252,27 @@ void RegisterInfoEmitter::EmitRegUnitPressure(raw_ostream &OS,
     const CodeGenRegister::Vec &Regs = RC.getMembers();
     OS << "    {" << RC.getWeight(RegBank) << ", ";
     unsigned WeightLimit = 0;
+    bool HasOverlap = false;
     if (Regs.empty() || RC.Artificial)
       OS << '0';
     else {
       std::vector<unsigned> RegUnits;
-      RC.buildRegUnitSet(RegBank, RegUnits);
+      HasOverlap = RC.buildRegUnitSet(RegBank, RegUnits);
       WeightLimit = RegBank.getRegUnitSetWeight(RegUnits);
       OS << WeightLimit;
     }
     OS << "},  \t// " << RC.getName() << "\n";
     for (unsigned PSetID : RegBank.getRCPressureSetIDs(RCIdx)) {
       unsigned PSetIdx = RegBank.getRegPressureSet(PSetID).Order;
-      auto &[LargestRC, LargestWeightLimit] = PSetRegClasses[PSetIdx];
-      if (!LargestRC || WeightLimit > LargestWeightLimit) {
-        LargestRC = &RC;
-        LargestWeightLimit = WeightLimit;
+      LargestPSetRC &Largest = PSetRegClasses[PSetIdx];
+      // Prefer the class with the largest WeightLimit. On equal WeightLimit,
+      // prefer a class without overlapping members over one with overlaps so
+      // that RegisterClassInfo::computePSetLimit does not double-count reserved
+      // overlapping registers; otherwise keep original order.
+      if (!Largest.RC || WeightLimit > Largest.WeightLimit ||
+          (WeightLimit == Largest.WeightLimit && Largest.HasOverlap &&
+           !HasOverlap)) {
+        Largest = {&RC, WeightLimit, HasOverlap};
       }
     }
   }
@@ -341,7 +351,7 @@ void RegisterInfoEmitter::EmitRegUnitPressure(raw_ostream &OS,
      << "  static const " << getMinimalTypeForRange(NumRCs - 1, 32)
      << " PSetRegClassTable[] = {\n";
   for (unsigned i = 0; i < NumSets; ++i) {
-    const CodeGenRegisterClass *RC = PSetRegClasses[i].first;
+    const CodeGenRegisterClass *RC = PSetRegClasses[i].RC;
     assert(RC && "register pressure set has no register class");
     OS << "    " << RC->getQualifiedIdName() << ",  \t// " << i << ": "
        << RegBank.getRegSetAt(i).Name << "\n";
